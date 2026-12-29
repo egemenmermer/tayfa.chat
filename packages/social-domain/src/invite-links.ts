@@ -13,11 +13,20 @@ export interface InviteLink {
   code: string;
 }
 
+/**
+ * The Tayfa community server is reached by its address, while people should see the domain in the
+ * links they share. Sessions stay on `connect`: the server advertises its gateway and file URLs
+ * there, and clients reject a gateway on another host. Only exact origins match, so self-hosted
+ * servers are unaffected.
+ */
+const SHARE_ORIGINS = [{ connect: 'https://62.238.119.134', share: 'https://app.tayfa.chat' }];
+
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '[::1]'];
 
 /**
  * Same acceptance rules as the Stoat adapter's instance URL check: HTTPS, or HTTP on loopback for
- * development; no credentials, query or fragment; an optional `/api` suffix is kept.
+ * development; no credentials, query or fragment; an optional `/api` suffix is kept. A share-only
+ * origin resolves to the origin clients connect to.
  */
 export function inviteServerUrl(value: string): string | null {
   try {
@@ -32,21 +41,28 @@ export function inviteServerUrl(value: string): string | null {
       !['', '/', '/api', '/api/'].includes(url.pathname)
     )
       return null;
-    return url.origin + (url.pathname.startsWith('/api') ? '/api' : '');
+    const origin = SHARE_ORIGINS.find((entry) => entry.share === url.origin)?.connect ?? url.origin;
+    return origin + (url.pathname.startsWith('/api') ? '/api' : '');
   } catch {
     return null;
   }
 }
 
-/** The public origin that serves `/davet/<token>`; it never carries the `/api` suffix. */
+/** The origin clients connect to for an invitation; it never carries the `/api` suffix. */
 export function inviteOrigin(serverUrl: string): string | null {
   const server = inviteServerUrl(serverUrl);
   return server ? new URL(server).origin : null;
 }
 
+/** The origin people see: the domain when the server has one, otherwise its own origin. */
+export function inviteShareOrigin(serverUrl: string): string | null {
+  const origin = inviteOrigin(serverUrl);
+  return SHARE_ORIGINS.find((entry) => entry.connect === origin)?.share ?? origin;
+}
+
 /** Shareable link that opens a landing page with download and "open in Tayfa" steps. */
 export function inviteShareLink(serverUrl: string, token: string): string | null {
-  const origin = inviteOrigin(serverUrl);
+  const origin = inviteShareOrigin(serverUrl);
   return origin && INVITE_TOKEN_PATTERN.test(token) ? `${origin}${INVITE_LINK_PATH}${token}` : null;
 }
 

@@ -8,6 +8,7 @@ import {
   LEGACY_INVITE_CODE_PATTERN,
   inviteOrigin,
   inviteServerUrl,
+  inviteShareOrigin,
   parseInviteLink,
   type InviteLink,
   type SocialInvite,
@@ -16,10 +17,15 @@ import { SERVER_UNREACHABLE_MESSAGE, useCommunity } from './community';
 import { useRooms } from './store';
 import { useSignup } from './signup-state';
 import './onboarding.css';
-const normalizedServer = (value: string) => value.trim().replace(/\/+$/, '');
+/** The address to connect to; a share-only domain resolves to its server. */
+const normalizedServer = (value: string) => {
+  const trimmed = value.trim().replace(/\/+$/, '');
+  return inviteServerUrl(trimmed) ?? trimmed;
+};
 const serverHost = (value: string) => {
   try {
-    return new URL(normalizedServer(value)).host;
+    const server = normalizedServer(value);
+    return new URL(inviteShareOrigin(server) ?? server).host;
   } catch {
     return value.trim();
   }

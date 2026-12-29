@@ -3,6 +3,7 @@ import {
   inviteAppLink,
   inviteOrigin,
   inviteServerUrl,
+  inviteShareOrigin,
   inviteShareLink,
   parseInviteLink,
 } from '@rooms/social';
@@ -23,6 +24,36 @@ describe('invitation links', () => {
     );
     expect(inviteShareLink('http://friends.example', token)).toBeNull();
     expect(inviteShareLink('https://friends.example', 'not-a-token')).toBeNull();
+  });
+
+  it('shares the Tayfa domain while clients keep connecting to the server address', () => {
+    const address = 'https://62.238.119.134',
+      domain = 'https://app.tayfa.chat';
+    for (const server of [address, `${address}/api`, domain, `${domain}/api`]) {
+      expect(inviteShareLink(server, token)).toBe(`${domain}/davet/${token}`);
+      expect(inviteShareOrigin(server)).toBe(domain);
+      expect(inviteOrigin(server)).toBe(address);
+    }
+    expect(inviteServerUrl(`${domain}/api`)).toBe(`${address}/api`);
+    // Installed clients compare the app link with the address they are signed in to.
+    expect(inviteAppLink(domain, token)).toBe(inviteAppLink(address, token));
+    for (const link of [
+      `${domain}/davet/${token}`,
+      `${address}/davet/${token}`,
+      inviteAppLink(address, token)!,
+      `rooms://invite?server=${encodeURIComponent(domain)}&code=${token}`,
+    ])
+      expect(parseInviteLink(link)).toEqual({ serverUrl: address, code: token });
+    for (const other of [
+      'https://evil.app.tayfa.chat',
+      'https://app.tayfa.chat.evil.example',
+      'https://app.tayfa.chat:8443',
+      'https://62.238.119.134:8443',
+      'https://tayfa.chat',
+    ]) {
+      expect(inviteOrigin(other)).toBe(other);
+      expect(inviteShareLink(other, token)).toBe(`${other}/davet/${token}`);
+    }
   });
 
   it('round-trips share and app links', () => {

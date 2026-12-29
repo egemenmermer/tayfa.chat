@@ -3,7 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Globe, Link, LoaderCircle, ShieldCheck, Users } from 'lucide-react';
 import { Modal } from '@rooms/design';
-import { parseInviteLink, type InviteLink, type SocialInvite } from '@rooms/social';
+import {
+  inviteShareOrigin,
+  parseInviteLink,
+  type InviteLink,
+  type SocialInvite,
+} from '@rooms/social';
 import { useCommunity } from './community';
 import { sameInviteServer } from './ConnectionPane';
 import './onboarding.css';
@@ -28,7 +33,7 @@ export function InviteLanding({
   const sameServer = sameInviteServer(c.serverUrl, invite.serverUrl);
   let host = invite.serverUrl;
   try {
-    host = new URL(invite.serverUrl).host;
+    host = new URL(inviteShareOrigin(invite.serverUrl) ?? invite.serverUrl).host;
   } catch {
     /* Native validation rejects malformed invitation URLs. */
   }
