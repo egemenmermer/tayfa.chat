@@ -339,6 +339,7 @@ PowerShell'de eşdeğer dosya işlemleri için `New-Item -ItemType Directory -Fo
 | `ROOMS_SIGNUP_REQUESTS_FILE` | Kalıcı kayıt isteği dosyası; varsayılan `.local/stoat/signup-requests.json` |
 | `ROOMS_SIGNUP_PER_IP_PER_HOUR` / `ROOMS_SIGNUP_PER_HOUR` / `ROOMS_SIGNUP_MAX_PENDING` | Onaylı kayıt sınırları; varsayılan 3 / 20 / 50 |
 | `ROOMS_PUBLIC_URL` | `/davet` sayfasındaki **Tayfa'da aç** bağlantısının herkese açık HTTPS adresi; yoksa isteğin `Host` başlığı kullanılır |
+| `ROOMS_SHARE_URL` | Paylaşılan davet bağlantıları için isteğe bağlı ayrı HTTPS alan adı; uygulama yine `ROOMS_PUBLIC_URL` adresine bağlanır |
 | `ROOMS_DOWNLOAD_URL` | `/davet` sayfasındaki **Uygulamayı indir** adresi; varsayılan GitHub `releases/latest` (ön sürümleri göstermez) |
 | `ROOMS_SOCIAL_READ_MONGO_URL` | İsteğe bağlı sınırlı sosyal yetki okuma bağlantısı |
 

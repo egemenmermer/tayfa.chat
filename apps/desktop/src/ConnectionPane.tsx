@@ -8,8 +8,8 @@ import {
   LEGACY_INVITE_CODE_PATTERN,
   inviteOrigin,
   inviteServerUrl,
-  inviteShareOrigin,
   parseInviteLink,
+  resolveInvite,
   type InviteLink,
   type SocialInvite,
 } from '@rooms/social';
@@ -17,15 +17,10 @@ import { SERVER_UNREACHABLE_MESSAGE, useCommunity } from './community';
 import { useRooms } from './store';
 import { useSignup } from './signup-state';
 import './onboarding.css';
-/** The address to connect to; a share-only domain resolves to its server. */
-const normalizedServer = (value: string) => {
-  const trimmed = value.trim().replace(/\/+$/, '');
-  return inviteServerUrl(trimmed) ?? trimmed;
-};
+const normalizedServer = (value: string) => value.trim().replace(/\/+$/, '');
 const serverHost = (value: string) => {
   try {
-    const server = normalizedServer(value);
-    return new URL(inviteShareOrigin(server) ?? server).host;
+    return new URL(normalizedServer(value)).host;
   } catch {
     return value.trim();
   }
@@ -48,6 +43,14 @@ const formatExpiry = (iso: string | null | undefined) => {
 const linkFromParams = (server: string | null, code: string | null): InviteLink | null => {
   const serverUrl = server ? inviteServerUrl(normalizedServer(server)) : null;
   return serverUrl && code && LEGACY_INVITE_CODE_PATTERN.test(code) ? { serverUrl, code } : null;
+};
+
+const linkKey = (link: InviteLink) => `${link.serverUrl} ${link.code}`;
+/** Previews an invitation at the address its server names for sessions (see `resolveInvite`). */
+const openInvite = async (link: InviteLink) => {
+  const social = window.rooms?.social;
+  if (!social) return { link, invite: null };
+  return resolveInvite<SocialInvite>(link, (url, code) => social.inspectInvite(url, code));
 };
 
 /** Address of this device's sign-up request; kept after the request ends with the account. */
@@ -102,7 +105,12 @@ export function ConnectionPane({
   const error = localError || c.error;
   const pasted = link.trim() ? parseInviteLink(link, { fallbackServer: savedServer() }) : null;
   const linkInvalid = !!link.trim() && !pasted;
-  const signupInvite = fromLink ?? pasted;
+  const signupInvite = fromLink ?? (registration ? pasted : null);
+  /** Where the current link's server says to connect; until then its own host is used. */
+  const [resolved, setResolved] = useState<{ key: string; link: InviteLink } | null>(null);
+  const inviteKey = signupInvite ? linkKey(signupInvite) : '';
+  const known = resolved?.key === inviteKey ? resolved.link : null;
+  const inviteServer = (known ?? signupInvite)?.serverUrl ?? '';
   const approval = registration && !fromLink && signupKind === 'approval';
   const pendingSignup = useSignup((state) => state.pending);
   const showPendingSignup = useSignup((state) => state.show);
@@ -128,27 +136,32 @@ export function ConnectionPane({
       clearTimeout(timer);
     };
   }, [approval, approvalServer]);
-  const fromLinkKey = fromLink ? `${fromLink.serverUrl} ${fromLink.code}` : '';
   useEffect(() => {
-    if (!fromLink) return;
-    let stale = false;
-    setServer(fromLink.serverUrl);
     setPreview(null);
     setPreviewError('');
-    if (window.rooms?.social)
-      window.rooms.social
-        .inspectInvite(fromLink.serverUrl, fromLink.code)
-        .then((value) => {
-          if (!stale) setPreview(value);
-        })
-        .catch((err) => {
-          if (!stale) setPreviewError(uiError(err));
-        });
+    if (!signupInvite) return;
+    let stale = false;
+    if (fromLink) setServer(fromLink.serverUrl);
+    openInvite(signupInvite).then(
+      (opened) => {
+        if (stale) return;
+        setResolved({ key: inviteKey, link: opened.link });
+        setPreview(opened.invite);
+        // Follow the invitation's server unless the address was edited meanwhile.
+        if (fromLink)
+          setServer((current) =>
+            current === fromLink.serverUrl ? opened.link.serverUrl : current,
+          );
+      },
+      (err) => {
+        if (!stale) setPreviewError(uiError(err));
+      },
+    );
     return () => {
       stale = true;
     };
-    // fromLink is rebuilt each render; its key carries the identity.
-  }, [fromLinkKey]);
+    // The link is rebuilt each render; its key carries the identity.
+  }, [inviteKey]);
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
@@ -182,8 +195,10 @@ export function ConnectionPane({
         useRooms.getState().setPreference('serverUrl', approvalServer);
       } else if (registration) {
         if (!signupInvite) throw new Error(NOT_AN_INVITE);
+        // The account must be created where the app will connect, never on a links-only host.
+        const { serverUrl } = known ?? (await openInvite(signupInvite)).link;
         await c.register({
-          serverUrl: signupInvite.serverUrl,
+          serverUrl,
           email: email.trim(),
           password,
           username: username.trim(),
@@ -191,17 +206,24 @@ export function ConnectionPane({
         });
         if (!useCommunity.getState().user)
           throw new Error(t('Sunucu bir hesap oturumu döndürmedi. Yeniden giriş yap.'));
-        useRooms.getState().setPreference('serverUrl', signupInvite.serverUrl);
+        useRooms.getState().setPreference('serverUrl', serverUrl);
         setLink('');
         forgetLink();
       } else {
-        const serverUrl = normalizedServer(server);
+        let serverUrl = normalizedServer(server);
+        const invited = !!fromLink && sameInviteServer(serverUrl, inviteServer);
+        if (fromLink && invited && !known) {
+          // An invitation that cannot be read does not stop someone from signing in.
+          const opened = await openInvite(fromLink).catch(() => null);
+          if (opened && !sameInviteServer(serverUrl, opened.link.serverUrl))
+            serverUrl = opened.link.serverUrl;
+        }
         await c.connect({ serverUrl, email: email.trim(), password });
         if (!useCommunity.getState().user)
           throw new Error(t('Sunucu bir hesap oturumu döndürmedi. Yeniden giriş yap.'));
         setPassword('');
         useRooms.getState().setPreference('serverUrl', serverUrl);
-        if (fromLink && sameInviteServer(serverUrl, fromLink.serverUrl)) {
+        if (fromLink && invited) {
           await c.acceptInvite(fromLink.code);
           forgetLink();
         }
@@ -290,7 +312,7 @@ export function ConnectionPane({
                     )}
                     <p className="ref-auth-invite-server">
                       <Globe size={12} />
-                      {serverHost(fromLink.serverUrl)}
+                      {serverHost(inviteServer)}
                     </p>
                     <button
                       type="button"
@@ -403,7 +425,7 @@ export function ConnectionPane({
                     {linkInvalid
                       ? NOT_AN_INVITE
                       : pasted
-                        ? t('Sunucu: {host}', { host: serverHost(pasted.serverUrl) })
+                        ? t('Sunucu: {host}', { host: serverHost(inviteServer) })
                         : t(
                             'Topluluktaki her üye davet bağlantısı oluşturabilir. Arkadaşının gönderdiği bağlantıyı buraya yapıştır.',
                           )}
@@ -427,7 +449,7 @@ export function ConnectionPane({
               {!registration && fromLink && (
                 <div className="ref-auth-notice">
                   <Users size={15} />
-                  {!sameInviteServer(server, fromLink.serverUrl)
+                  {!sameInviteServer(server, inviteServer)
                     ? t('Sunucu adresini değiştirdin; davet bu sunucuda geçerli değil.')
                     : communityName
                       ? t('Giriş yaptıktan sonra {community} topluluğuna katılacaksın.', {

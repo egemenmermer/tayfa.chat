@@ -13,20 +13,11 @@ export interface InviteLink {
   code: string;
 }
 
-/**
- * The Tayfa community server is reached by its address, while people should see the domain in the
- * links they share. Sessions stay on `connect`: the server advertises its gateway and file URLs
- * there, and clients reject a gateway on another host. Only exact origins match, so self-hosted
- * servers are unaffected.
- */
-const SHARE_ORIGINS = [{ connect: 'https://62.238.119.134', share: 'https://app.tayfa.chat' }];
-
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '[::1]'];
 
 /**
  * Same acceptance rules as the Stoat adapter's instance URL check: HTTPS, or HTTP on loopback for
- * development; no credentials, query or fragment; an optional `/api` suffix is kept. A share-only
- * origin resolves to the origin clients connect to.
+ * development; no credentials, query or fragment; an optional `/api` suffix is kept.
  */
 export function inviteServerUrl(value: string): string | null {
   try {
@@ -41,28 +32,36 @@ export function inviteServerUrl(value: string): string | null {
       !['', '/', '/api', '/api/'].includes(url.pathname)
     )
       return null;
-    const origin = SHARE_ORIGINS.find((entry) => entry.share === url.origin)?.connect ?? url.origin;
-    return origin + (url.pathname.startsWith('/api') ? '/api' : '');
+    return url.origin + (url.pathname.startsWith('/api') ? '/api' : '');
   } catch {
     return null;
   }
 }
 
-/** The origin clients connect to for an invitation; it never carries the `/api` suffix. */
+/** The public origin that serves `/davet/<token>`; it never carries the `/api` suffix. */
 export function inviteOrigin(serverUrl: string): string | null {
   const server = inviteServerUrl(serverUrl);
   return server ? new URL(server).origin : null;
 }
 
-/** The origin people see: the domain when the server has one, otherwise its own origin. */
-export function inviteShareOrigin(serverUrl: string): string | null {
-  const origin = inviteOrigin(serverUrl);
-  return SHARE_ORIGINS.find((entry) => entry.connect === origin)?.share ?? origin;
+/** A bare https origin a server names for itself; anything else is ignored. */
+export function publicOrigin(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 2048 || !value.startsWith('https://'))
+    return null;
+  const server = inviteServerUrl(value);
+  return server && !server.endsWith('/api') ? server : null;
 }
 
-/** Shareable link that opens a landing page with download and "open in Tayfa" steps. */
-export function inviteShareLink(serverUrl: string, token: string): string | null {
-  const origin = inviteShareOrigin(serverUrl);
+/**
+ * Shareable link that opens a landing page with download and "open in Tayfa" steps. A server with a
+ * separate domain for links names it in `shareOrigin`; sessions stay on the server's own address.
+ */
+export function inviteShareLink(
+  serverUrl: string,
+  token: string,
+  shareOrigin?: string,
+): string | null {
+  const origin = publicOrigin(shareOrigin) ?? inviteOrigin(serverUrl);
   return origin && INVITE_TOKEN_PATTERN.test(token) ? `${origin}${INVITE_LINK_PATH}${token}` : null;
 }
 
@@ -120,4 +119,22 @@ export function parseInviteLink(
   } catch {
     return null;
   }
+}
+
+/**
+ * Previews an invitation and finds the address to connect to. A link's host may serve only the
+ * invitation page and name another origin for sessions; the invitation is then read again from that
+ * origin, so what a person sees always comes from the server that receives their account. One hop.
+ */
+export async function resolveInvite<T extends { serverUrl?: string }>(
+  link: InviteLink,
+  inspect: (serverUrl: string, code: string) => Promise<T>,
+): Promise<{ link: InviteLink; invite: T }> {
+  const invite = await inspect(link.serverUrl, link.code);
+  const connect = publicOrigin(invite.serverUrl);
+  if (!connect || connect === inviteOrigin(link.serverUrl)) return { link, invite };
+  return {
+    link: { serverUrl: connect, code: link.code },
+    invite: await inspect(connect, link.code),
+  };
 }

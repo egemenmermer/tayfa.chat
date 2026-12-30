@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   inviteAppLink,
   inviteOrigin,
   inviteServerUrl,
-  inviteShareOrigin,
   inviteShareLink,
   parseInviteLink,
+  resolveInvite,
 } from '@rooms/social';
 import { validateInstanceUrl } from '@rooms/stoat';
 
@@ -26,33 +26,55 @@ describe('invitation links', () => {
     expect(inviteShareLink('https://friends.example', 'not-a-token')).toBeNull();
   });
 
-  it('shares the Tayfa domain while clients keep connecting to the server address', () => {
-    const address = 'https://62.238.119.134',
-      domain = 'https://app.tayfa.chat';
-    for (const server of [address, `${address}/api`, domain, `${domain}/api`]) {
-      expect(inviteShareLink(server, token)).toBe(`${domain}/davet/${token}`);
-      expect(inviteShareOrigin(server)).toBe(domain);
-      expect(inviteOrigin(server)).toBe(address);
-    }
-    expect(inviteServerUrl(`${domain}/api`)).toBe(`${address}/api`);
-    // Installed clients compare the app link with the address they are signed in to.
-    expect(inviteAppLink(domain, token)).toBe(inviteAppLink(address, token));
-    for (const link of [
-      `${domain}/davet/${token}`,
-      `${address}/davet/${token}`,
-      inviteAppLink(address, token)!,
-      `rooms://invite?server=${encodeURIComponent(domain)}&code=${token}`,
+  it('prints the sharing domain a server names and ignores anything but a bare https origin', () => {
+    const server = 'https://connect.example';
+    expect(inviteShareLink(server, token, 'https://share.example')).toBe(
+      `https://share.example/davet/${token}`,
+    );
+    for (const bad of [
+      undefined,
+      '',
+      'http://share.example',
+      'http://127.0.0.1:3000',
+      'https://share.example/api',
+      'https://share.example/path',
+      'https://user:pass@share.example',
+      'https://share.example/?a=1',
+      'javascript:alert(1)',
     ])
-      expect(parseInviteLink(link)).toEqual({ serverUrl: address, code: token });
-    for (const other of [
-      'https://evil.app.tayfa.chat',
-      'https://app.tayfa.chat.evil.example',
-      'https://app.tayfa.chat:8443',
-      'https://62.238.119.134:8443',
-      'https://tayfa.chat',
+      expect(inviteShareLink(server, token, bad)).toBe(`${server}/davet/${token}`);
+    expect(inviteShareLink(server, 'not-a-token', 'https://share.example')).toBeNull();
+  });
+
+  it('reads an invitation again from the address its server names, once', async () => {
+    const link = { serverUrl: 'https://share.example', code: token };
+    const inspect = vi.fn(async (url: string) =>
+      url === 'https://share.example'
+        ? { name: 'page', serverUrl: 'https://connect.example' }
+        : { name: 'server', serverUrl: 'https://third.example' },
+    );
+    expect(await resolveInvite(link, inspect)).toEqual({
+      link: { serverUrl: 'https://connect.example', code: token },
+      invite: { name: 'server', serverUrl: 'https://third.example' },
+    });
+    expect(inspect.mock.calls).toEqual([
+      ['https://share.example', token],
+      ['https://connect.example', token],
+    ]);
+  });
+
+  it('keeps the link as it is when no other valid address is named', async () => {
+    const link = { serverUrl: 'https://friends.example/api', code: token };
+    for (const serverUrl of [
+      undefined,
+      'https://friends.example',
+      'http://127.0.0.1:3000',
+      'https://a:b@evil.example',
+      'https://evil.example/path',
     ]) {
-      expect(inviteOrigin(other)).toBe(other);
-      expect(inviteShareLink(other, token)).toBe(`${other}/davet/${token}`);
+      const inspect = vi.fn(async () => ({ serverUrl }));
+      expect((await resolveInvite(link, inspect)).link).toEqual(link);
+      expect(inspect).toHaveBeenCalledTimes(1);
     }
   });
 

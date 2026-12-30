@@ -11,8 +11,8 @@ import { locale, t } from './i18n';
 import './onboarding.css';
 
 /** The https link friends open; servers without the Tayfa broker fall back to the app link. */
-export function inviteLinkFor(serverUrl: string, code: string) {
-  return inviteShareLink(serverUrl, code) ?? inviteAppLink(serverUrl, code) ?? code;
+export function inviteLinkFor(serverUrl: string, code: string, shareOrigin?: string) {
+  return inviteShareLink(serverUrl, code, shareOrigin) ?? inviteAppLink(serverUrl, code) ?? code;
 }
 
 /** A freshly created invitation: the one moment its link can still be copied. */
@@ -22,10 +22,10 @@ export function InviteLinkCard({
   autoFocus = false,
 }: {
   serverUrl: string;
-  invite: Pick<SocialInvite, 'code' | 'expiresAt' | 'maxUses'>;
+  invite: Pick<SocialInvite, 'code' | 'expiresAt' | 'maxUses' | 'shareOrigin'>;
   autoFocus?: boolean;
 }) {
-  const link = inviteLinkFor(serverUrl, invite.code);
+  const link = inviteLinkFor(serverUrl, invite.code, invite.shareOrigin);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const expires = invite.expiresAt ? new Date(invite.expiresAt) : null;

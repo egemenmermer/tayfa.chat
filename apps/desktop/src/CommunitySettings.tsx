@@ -664,7 +664,7 @@ export function CommunityManagement(props: CommunityManagementProps) {
   };
   const inviteLink =
     createdInvite && props.serverUrl
-      ? inviteLinkFor(props.serverUrl, createdInvite.code)
+      ? inviteLinkFor(props.serverUrl, createdInvite.code, createdInvite.shareOrigin)
       : (createdInvite?.code ?? '');
   if (props.access === 'denied')
     return <ChannelAccessState kind="community-denied" onReturn={props.onReturn} />;

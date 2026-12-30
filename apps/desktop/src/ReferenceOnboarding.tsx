@@ -12,7 +12,13 @@ import {
   Users,
   Video,
 } from 'lucide-react';
-import { inviteAppLink, inviteShareLink, parseInviteLink, type SocialInvite } from '@rooms/social';
+import {
+  inviteAppLink,
+  inviteShareLink,
+  parseInviteLink,
+  resolveInvite,
+  type SocialInvite,
+} from '@rooms/social';
 import type { SocialBridge, SocialPasswordRecoveryCapabilities } from '@rooms/contracts';
 import { PasswordResetPane } from './PasswordResetPane';
 import { ConnectionPane, sameInviteServer } from './ConnectionPane';
@@ -488,15 +494,15 @@ export function ReferenceOnboarding({ mode, onNavigate, onComplete }: ReferenceO
     const epoch = ++request.current;
     setBusy(true);
     try {
-      if (!window.rooms)
-        throw new Error(t('Davetler yalnızca masaüstü uygulamasında doğrulanabilir.'));
-      const result = await window.rooms.social.inspectInvite(parsed.serverUrl, parsed.code);
+      const social = window.rooms?.social;
+      if (!social) throw new Error(t('Davetler yalnızca masaüstü uygulamasında doğrulanabilir.'));
+      const resolved = await resolveInvite(parsed, (url, code) => social.inspectInvite(url, code));
       if (epoch !== request.current) return;
-      setServer(parsed.serverUrl);
-      setInvite(result);
+      setServer(resolved.link.serverUrl);
+      setInvite(resolved.invite);
       const next = new URLSearchParams(params);
       next.set('invite', parsed.code);
-      next.set('server', parsed.serverUrl);
+      next.set('server', resolved.link.serverUrl);
       setParams(next, { replace: true });
     } catch (e) {
       if (epoch === request.current) setError(uiError(e));

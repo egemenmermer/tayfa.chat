@@ -3,12 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Globe, Link, LoaderCircle, ShieldCheck, Users } from 'lucide-react';
 import { Modal } from '@rooms/design';
-import {
-  inviteShareOrigin,
-  parseInviteLink,
-  type InviteLink,
-  type SocialInvite,
-} from '@rooms/social';
+import { parseInviteLink, resolveInvite, type InviteLink, type SocialInvite } from '@rooms/social';
 import { useCommunity } from './community';
 import { sameInviteServer } from './ConnectionPane';
 import './onboarding.css';
@@ -30,10 +25,12 @@ export function InviteLanding({
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const errorRef = useRef<HTMLDivElement>(null);
-  const sameServer = sameInviteServer(c.serverUrl, invite.serverUrl);
-  let host = invite.serverUrl;
+  /** Address the invitation's server names for sessions; the link's own host until it is known. */
+  const [serverUrl, setServerUrl] = useState(invite.serverUrl);
+  const sameServer = sameInviteServer(c.serverUrl, serverUrl);
+  let host = serverUrl;
   try {
-    host = new URL(inviteShareOrigin(invite.serverUrl) ?? invite.serverUrl).host;
+    host = new URL(serverUrl).host;
   } catch {
     /* Native validation rejects malformed invitation URLs. */
   }
@@ -43,12 +40,17 @@ export function InviteLanding({
     setLoading(true);
     setError('');
     setPreview(null);
+    setServerUrl(invite.serverUrl);
     const inspect = async () => {
       try {
-        if (!window.rooms?.social)
-          throw new Error(t('Daveti açmak için Tayfa masaüstü uygulamasını kullan.'));
-        const value = await window.rooms.social.inspectInvite(invite.serverUrl, invite.code);
-        if (!stale) setPreview(value);
+        const social = window.rooms?.social;
+        if (!social) throw new Error(t('Daveti açmak için Tayfa masaüstü uygulamasını kullan.'));
+        const resolved = await resolveInvite(invite, (url, code) =>
+          social.inspectInvite(url, code),
+        );
+        if (stale) return;
+        setServerUrl(resolved.link.serverUrl);
+        setPreview(resolved.invite);
       } catch (err) {
         if (!stale) setError(uiError(err));
       } finally {
@@ -129,7 +131,7 @@ export function InviteLanding({
           {t('Son kullanım: {date}', { date: new Date(preview.expiresAt).toLocaleString(locale) })}
         </p>
       )}
-      {!sameServer && (
+      {!loading && !sameServer && (
         <div className="settings-note">
           <ShieldCheck size={18} />
           <p>
@@ -169,7 +171,7 @@ export function InviteLanding({
           </>
         )}
       </button>
-      {!sameServer && (
+      {!loading && !sameServer && (
         <button
           className="button secondary full"
           disabled={busy}

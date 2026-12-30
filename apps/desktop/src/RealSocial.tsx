@@ -103,6 +103,7 @@ import {
 import { Avatar, EmptyState, IconButton, Modal, Notice } from '@rooms/design';
 import {
   parseInviteLink,
+  resolveInvite,
   type SocialInvite,
   type SocialUser,
   type SocialAttachment,
@@ -1582,19 +1583,29 @@ export function CommunitySpaces({ notify }: { notify(message: string): void }) {
                     'Bu bir Tayfa davet bağlantısı değil. Seni davet eden kişinin gönderdiği bağlantıyı yapıştır.',
                   ),
                 );
-              if (!sameInviteServer(link.serverUrl, c.serverUrl))
-                return notify(
-                  t(
-                    'Bu davet başka bir sunucuda. Katılmak için çıkış yapıp bağlantıyı yeniden aç.',
-                  ),
-                );
+              const join = async () => {
+                const social = window.rooms?.social;
+                let serverUrl = link.serverUrl;
+                // A link on the server's separate sharing domain names the address it belongs to.
+                if (!sameInviteServer(serverUrl, c.serverUrl) && social)
+                  serverUrl = await resolveInvite(link, (url, value) =>
+                    social.inspectInvite(url, value),
+                  ).then(
+                    (resolved) => resolved.link.serverUrl,
+                    () => link.serverUrl,
+                  );
+                if (!sameInviteServer(serverUrl, c.serverUrl))
+                  return notify(
+                    t(
+                      'Bu davet başka bir sunucuda. Katılmak için çıkış yapıp bağlantıyı yeniden aç.',
+                    ),
+                  );
+                await c.acceptInvite(link.code);
+                setCode('');
+                close();
+              };
               setBusy(true);
-              void c
-                .acceptInvite(link.code)
-                .then(() => {
-                  setCode('');
-                  close();
-                })
+              void join()
                 .catch((e) => notify(uiError(e)))
                 .finally(() => setBusy(false));
             }}
