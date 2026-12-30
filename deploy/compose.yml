@@ -200,6 +200,8 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?}
       # Origin printed in invitation links and used by the /davet landing page.
       ROOMS_PUBLIC_URL: https://${ROOMS_DOMAIN:?}
+      # Optional: separate https origin for shared invitation links (default: the address above).
+      ROOMS_SHARE_URL: ${ROOMS_SHARE_URL:-}
       # Optional: where the landing page sends people to download the app (default: latest release).
       ROOMS_DOWNLOAD_URL: ${ROOMS_DOWNLOAD_URL:-}
       ROOMS_REGISTRATION_INVITES_FILE: /state/registration-invites.json
@@ -264,6 +266,7 @@ services:
     environment:
       STOAT_INTERNAL_URL: http://api:14702
       ROOMS_PUBLIC_URL: https://${ROOMS_DOMAIN:?}
+      ROOMS_SHARE_URL: ${ROOMS_SHARE_URL:-}
       ROOMS_REGISTRATION_INVITES_FILE: /state/registration-invites.json
       ROOMS_ADMIN_STATE_FILE: /state/admin-state.json
       ROOMS_ACCOUNT_INVITE_MONGO_URL: mongodb://rooms_inviter:${MONGO_INVITER_PASSWORD}@database:27017/revolt?authSource=revolt

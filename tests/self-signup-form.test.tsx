@@ -4,17 +4,24 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/re
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ConnectionPane } from '../apps/desktop/src/ConnectionPane';
 import { useCommunity } from '../apps/desktop/src/community';
+import type { SocialInvite } from '@rooms/social';
 import { useRooms } from '../apps/desktop/src/store';
 
 const token = 'a'.repeat(64);
-const inspectInvite = vi.fn(async (_server: string, code: string) => ({
+const preview = async (_server: string, code: string): Promise<SocialInvite> => ({
   code,
-  space: { id: 'space', name: 'Arkadaşlar' },
+  space: { id: 'space', name: 'Arkadaşlar', icon: null },
   channel: null,
   expiresAt: '2026-10-26T12:00:00.000Z',
-}));
+});
+/** A server that shares links on one domain and accepts sessions on another. */
+const splitDomain = async (server: string, code: string): Promise<SocialInvite> => ({
+  ...(await preview(server, code)),
+  serverUrl: 'https://connect.example',
+});
+const inspectInvite = vi.fn(preview);
 beforeEach(() => {
-  inspectInvite.mockClear();
+  inspectInvite.mockReset().mockImplementation(preview);
   (window as any).rooms = { social: { inspectInvite } };
   useRooms.getState().setPreference('serverUrl', '');
 });
@@ -178,4 +185,71 @@ it('points signed-out people to the start tabs instead of a second form', () => 
   expect(screen.getByRole('button', { name: /Giriş yap/ })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Kayıt ol' })).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('creates the account at the connect address when the pasted link is on a sharing domain', async () => {
+  inspectInvite.mockImplementation(splitDomain);
+  const register = signsIn();
+  signedOut({ register });
+  render(
+    <MemoryRouter>
+      <ConnectionPane referenceMode="register" onAuthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+  fireEvent.change(screen.getByLabelText('Davet bağlantısı'), {
+    target: { value: `https://share.example/davet/${token}` },
+  });
+  expect(await screen.findByText('Sunucu: connect.example')).toBeTruthy();
+  fillAccount();
+  fireEvent.click(screen.getByRole('button', { name: /Hesap oluştur ve katıl/ }));
+  await waitFor(() =>
+    expect(register).toHaveBeenCalledWith(
+      expect.objectContaining({ serverUrl: 'https://connect.example', inviteCode: token }),
+    ),
+  );
+  await waitFor(() =>
+    expect(useRooms.getState().preferences.serverUrl).toBe('https://connect.example'),
+  );
+});
+
+it('creates no account when the pasted link cannot be read', async () => {
+  inspectInvite.mockRejectedValue(new Error('offline'));
+  const register = signsIn();
+  signedOut({ register });
+  render(
+    <MemoryRouter>
+      <ConnectionPane referenceMode="register" />
+    </MemoryRouter>,
+  );
+  fireEvent.change(screen.getByLabelText('Davet bağlantısı'), {
+    target: { value: `https://share.example/davet/${token}` },
+  });
+  fillAccount();
+  fireEvent.click(screen.getByRole('button', { name: /Hesap oluştur ve katıl/ }));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(register).not.toHaveBeenCalled();
+});
+
+it('signs in at the connect address of an invitation on a sharing domain', async () => {
+  inspectInvite.mockImplementation(splitDomain);
+  const connect = signsIn();
+  const acceptInvite = vi.fn(async () => {});
+  signedOut({ connect, acceptInvite });
+  render(
+    <MemoryRouter
+      initialEntries={[`/setup/signin?server=https%3A%2F%2Fshare.example&invite=${token}`]}
+    >
+      <ConnectionPane referenceMode="signin" onAuthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText('Sunucu: connect.example')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('E-posta adresi'), {
+    target: { value: 'friend@example.test' },
+  });
+  fireEvent.change(screen.getByLabelText('Şifre'), { target: { value: 'unique-test-password' } });
+  fireEvent.click(screen.getByRole('button', { name: /Giriş yap ve katıl/ }));
+  await waitFor(() => expect(acceptInvite).toHaveBeenCalledWith(token));
+  expect(connect).toHaveBeenCalledWith(
+    expect.objectContaining({ serverUrl: 'https://connect.example' }),
+  );
 });

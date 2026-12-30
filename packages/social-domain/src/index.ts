@@ -52,6 +52,10 @@ export interface SocialInvite {
   /** Signup links accept several people; absent on upstream community invitations. */
   maxUses?: number;
   uses?: number;
+  /** Origin to print in the shared link when the server has a separate domain for links. */
+  shareOrigin?: string;
+  /** Origin clients connect to; a link's own host may serve only the invitation page. */
+  serverUrl?: string;
 }
 /** Owner view of one active signup link; the token itself is never listed. */
 export interface SocialInviteLinkSummary {

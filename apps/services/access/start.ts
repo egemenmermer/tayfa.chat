@@ -38,6 +38,7 @@ async function start() {
     registrationInvitesFile: process.env.ROOMS_REGISTRATION_INVITES_FILE,
     accountInviteMongoUrl: process.env.ROOMS_ACCOUNT_INVITE_MONGO_URL,
     publicUrl: process.env.ROOMS_PUBLIC_URL || undefined,
+    shareUrl: process.env.ROOMS_SHARE_URL || undefined,
     downloadUrl: process.env.ROOMS_DOWNLOAD_URL || undefined,
     socialReadMongoUrl: process.env.ROOMS_SOCIAL_READ_MONGO_URL,
     signupSpaceId,

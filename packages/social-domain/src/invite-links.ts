@@ -44,9 +44,24 @@ export function inviteOrigin(serverUrl: string): string | null {
   return server ? new URL(server).origin : null;
 }
 
-/** Shareable link that opens a landing page with download and "open in Tayfa" steps. */
-export function inviteShareLink(serverUrl: string, token: string): string | null {
-  const origin = inviteOrigin(serverUrl);
+/** A bare https origin a server names for itself; anything else is ignored. */
+export function publicOrigin(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 2048 || !value.startsWith('https://'))
+    return null;
+  const server = inviteServerUrl(value);
+  return server && !server.endsWith('/api') ? server : null;
+}
+
+/**
+ * Shareable link that opens a landing page with download and "open in Tayfa" steps. A server with a
+ * separate domain for links names it in `shareOrigin`; sessions stay on the server's own address.
+ */
+export function inviteShareLink(
+  serverUrl: string,
+  token: string,
+  shareOrigin?: string,
+): string | null {
+  const origin = publicOrigin(shareOrigin) ?? inviteOrigin(serverUrl);
   return origin && INVITE_TOKEN_PATTERN.test(token) ? `${origin}${INVITE_LINK_PATH}${token}` : null;
 }
 
@@ -104,4 +119,22 @@ export function parseInviteLink(
   } catch {
     return null;
   }
+}
+
+/**
+ * Previews an invitation and finds the address to connect to. A link's host may serve only the
+ * invitation page and name another origin for sessions; the invitation is then read again from that
+ * origin, so what a person sees always comes from the server that receives their account. One hop.
+ */
+export async function resolveInvite<T extends { serverUrl?: string }>(
+  link: InviteLink,
+  inspect: (serverUrl: string, code: string) => Promise<T>,
+): Promise<{ link: InviteLink; invite: T }> {
+  const invite = await inspect(link.serverUrl, link.code);
+  const connect = publicOrigin(invite.serverUrl);
+  if (!connect || connect === inviteOrigin(link.serverUrl)) return { link, invite };
+  return {
+    link: { serverUrl: connect, code: link.code },
+    invite: await inspect(connect, link.code),
+  };
 }

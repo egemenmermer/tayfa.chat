@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { MongoClient } from 'mongodb';
-import { INVITE_LINKS_PER_SPACE, inviteShareLink } from '@rooms/social';
+import { INVITE_LINKS_PER_SPACE, inviteShareLink, publicOrigin } from '@rooms/social';
 import { StoatError } from '@rooms/stoat';
 import { issueRegistrationInvite } from '../access/registration';
 
@@ -193,6 +193,9 @@ async function invite(args: Record<string, string>) {
   const state = await loadState();
   if (!state.communityCode) throw new AdminError('Run bootstrap first.');
   const publicUrl = env('ROOMS_PUBLIC_URL').replace(/\/+$/, '');
+  const shareUrl = process.env.ROOMS_SHARE_URL || undefined;
+  if (shareUrl && !publicOrigin(shareUrl))
+    throw new AdminError('ROOMS_SHARE_URL must be an https origin without a path.');
   const count = Number(args.count ?? 1);
   const days = Number(args.days ?? 7);
   const uses = Number(args.uses ?? 10);
@@ -217,7 +220,7 @@ async function invite(args: Record<string, string>) {
         throw new AdminError('Another signup is updating the invitation ledger. Try again.');
       throw error;
     });
-    const link = inviteShareLink(publicUrl, issued.code);
+    const link = inviteShareLink(publicUrl, issued.code, shareUrl);
     if (!link) throw new AdminError('ROOMS_PUBLIC_URL must be an https address.');
     const expires = new Intl.DateTimeFormat('tr-TR', {
       dateStyle: 'medium',

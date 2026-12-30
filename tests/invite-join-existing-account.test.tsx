@@ -5,16 +5,18 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { InviteLanding, JoinWithInviteDialog } from '../apps/desktop/src/Invite';
 import { defaultStartTab } from '../apps/desktop/src/ReferenceOnboarding';
 import { useCommunity } from '../apps/desktop/src/community';
+import type { SocialInvite } from '@rooms/social';
 import { useRooms } from '../apps/desktop/src/store';
 
 const token = 'c'.repeat(64);
 const server = 'https://friends.example';
-const inspectInvite = vi.fn(async (_server: string, code: string) => ({
+const preview = async (_server: string, code: string): Promise<SocialInvite> => ({
   code,
-  space: { id: 'dostlar', name: 'Dostlar' },
+  space: { id: 'dostlar', name: 'Dostlar', icon: null },
   channel: null,
   expiresAt: '2026-11-05T12:00:00.000Z',
-}));
+});
+const inspectInvite = vi.fn(preview);
 const acceptInvite = vi.fn(async (_code: string) => {
   // The store refreshes after a join; the new community is then in the list.
   useCommunity.setState({
@@ -27,7 +29,7 @@ const acceptInvite = vi.fn(async (_code: string) => {
 const openSpace = vi.fn(async (_id: string) => {});
 
 beforeEach(() => {
-  inspectInvite.mockClear();
+  inspectInvite.mockReset().mockImplementation(preview);
   acceptInvite.mockClear();
   openSpace.mockClear();
   (window as { rooms?: unknown }).rooms = { social: { inspectInvite } };
@@ -89,6 +91,22 @@ describe('an opened invite for a signed-in account', () => {
     fireEvent.click(join);
     expect(acceptInvite).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Çıkış yap ve davetle devam et/ })).toBeTruthy();
+  });
+
+  it('joins through a link on the sharing domain of the signed-in server', async () => {
+    inspectInvite.mockImplementation(async (url: string, code: string) => ({
+      code,
+      space: { id: 'dostlar', name: url === server ? 'Dostlar' : 'Sayfa', icon: null },
+      channel: null,
+      expiresAt: '2026-11-05T12:00:00.000Z',
+      serverUrl: server,
+    }));
+    landing({ serverUrl: 'https://share.example', code: token });
+    expect(await screen.findByRole('heading', { name: 'Dostlar' })).toBeTruthy();
+    expect(screen.getByText('friends.example')).toBeTruthy();
+    expect(screen.queryByText(/Farklı bir sunucuda oturumun açık/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Daveti kabul et' }));
+    await waitFor(() => expect(acceptInvite).toHaveBeenCalledWith(token));
   });
 
   it('shows the community list when the joined community is not known yet', async () => {

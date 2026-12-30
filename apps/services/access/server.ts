@@ -33,6 +33,7 @@ import {
   SOCIAL_ID_PATTERN,
   inviteAppLink,
   inviteOrigin,
+  publicOrigin,
 } from '@rooms/social';
 import {
   stoatChannelPermissions,
@@ -67,6 +68,8 @@ export interface AccessConfig {
   accountInviteSink?: AccountInviteSink;
   /** Public origin printed in invitation pages; the Host header is used when unset. */
   publicUrl?: string;
+  /** Separate https origin for shared invitation links; clients still connect to `publicUrl`. */
+  shareUrl?: string;
   /** Where invitation pages send people to download the desktop app. */
   downloadUrl?: string;
   socialReadMongoUrl?: string;
@@ -95,6 +98,13 @@ const registrationBody = credentialBody.extend({
 /** Server-owned LiveKit participant attribute; clients cannot edit their own metadata. */
 export const DEAFENED_ATTRIBUTE = 'rooms.deafened';
 export async function createAccessServer(config: AccessConfig) {
+  const connectOrigin = publicOrigin(config.publicUrl);
+  const shareOrigin = publicOrigin(config.shareUrl);
+  if (config.shareUrl && !shareOrigin)
+    throw new Error('ROOMS_SHARE_URL must be an https origin without a path.');
+  // A shared link on another domain is only usable when it can name the address to connect to.
+  if (shareOrigin && !connectOrigin)
+    throw new Error('ROOMS_SHARE_URL needs an https ROOMS_PUBLIC_URL for clients to connect to.');
   const server = Fastify({ logger: false, trustProxy: TRUSTED_PROXIES, bodyLimit: 16384 });
   ingressLimit(server, { perMinute: 1200, error: 'RATE_LIMITED' });
   // Media polling and room changes share this budget per client address (Caddy is trusted).
@@ -658,6 +668,7 @@ export async function createAccessServer(config: AccessConfig) {
       expiresAt: issued.expiresAt,
       maxUses: issued.maxUses,
       uses: 0,
+      ...(shareOrigin ? { shareOrigin } : {}),
     };
   });
   server.get(
@@ -691,7 +702,12 @@ export async function createAccessServer(config: AccessConfig) {
       const { code } = inviteCode.parse(request.params);
       const ticket = await registration.inspect(code);
       const invite = await stoat().inspectUpstreamInvite(ticket.communityInviteCode);
-      return { ...invite, code, expiresAt: ticket.expiresAt };
+      return {
+        ...invite,
+        code,
+        expiresAt: ticket.expiresAt,
+        ...(connectOrigin ? { serverUrl: connectOrigin } : {}),
+      };
     },
   );
   server.post(

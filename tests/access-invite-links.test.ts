@@ -201,6 +201,43 @@ describe('invitation links in the access service', () => {
     }
   });
 
+  it('names the sharing domain and the address to connect to only when configured', async () => {
+    const inspect = async (server: Awaited<ReturnType<typeof access>>, code: string) =>
+      (await server.inject({ url: `/v1/auth/invites/${code}` })).json();
+    const plain = await access({ publicUrl: undefined });
+    try {
+      const created = await createLink(plain);
+      expect(created).not.toHaveProperty('shareOrigin');
+      expect(await inspect(plain, created.code)).not.toHaveProperty('serverUrl');
+    } finally {
+      await plain.close();
+    }
+    const shared = await access({ shareUrl: 'https://share.example' });
+    try {
+      const created = await createLink(shared);
+      expect(created).toMatchObject({ shareOrigin: 'https://share.example' });
+      expect(await inspect(shared, created.code)).toMatchObject({
+        serverUrl: 'https://friends.example',
+      });
+      // The page on the sharing domain still opens the app at the connect address.
+      const page = await shared.inject({
+        url: `/davet/${created.code}`,
+        headers: { host: 'share.example' },
+      });
+      expect(page.body).toContain('server=https%3A%2F%2Ffriends.example');
+    } finally {
+      await shared.close();
+    }
+  });
+
+  it('refuses to start with an unusable sharing domain', async () => {
+    for (const shareUrl of ['http://share.example', 'https://share.example/path', 'share.example'])
+      await expect(access({ shareUrl })).rejects.toThrow('ROOMS_SHARE_URL');
+    await expect(
+      access({ shareUrl: 'https://share.example', publicUrl: undefined }),
+    ).rejects.toThrow('ROOMS_PUBLIC_URL');
+  });
+
   it('falls back to the Host header and shows a 404 page for unusable links', async () => {
     const server = await access({ publicUrl: undefined });
     try {
